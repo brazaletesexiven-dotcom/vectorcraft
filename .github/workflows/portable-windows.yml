@@ -1,0 +1,151 @@
+name: Windows x64 portable - manual unsigned
+run-name: Windows x64 portable - ${{ inputs.source_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full commit SHA in this fork (baseline is v0.27.0)
+        required: true
+        type: string
+        default: afcec8a0331eda50a9f2fd5063b6bf8b846bb099
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-windows-x64-portable
+  cancel-in-progress: false
+
+jobs:
+  portable:
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.fork
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: cmd
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      WORKFLOW_SHA: ${{ github.workflow_sha }}
+      BUILD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: '0'
+      RUST_BACKTRACE: '1'
+      CRAFT_ALLOW_UNSIGNED: '1'
+      CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+      CRAFT_FONTS_REQUIRED: '1'
+      DIST: ${{ runner.temp }}/vectorcraft-portable-output
+    steps:
+      - name: Require an immutable source revision
+        shell: pwsh
+        run: |
+          if ($env:SOURCE_SHA -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'source_sha must be a full lowercase 40-character commit SHA'
+          }
+
+      - name: Check out the requested source from this fork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+
+      - name: Verify source and record build date
+        id: metadata
+        shell: pwsh
+        run: |
+          $actual = (& git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:SOURCE_SHA) {
+            throw 'The checked out commit differs from source_sha'
+          }
+          $manifest = Get-Content Cargo.toml -Raw
+          $package = [regex]::Match($manifest, '(?ms)^\[workspace\.package\]\s*(.*?)(?=^\[|\z)')
+          $version = [regex]::Match($package.Groups[1].Value, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if ($version -cne '0.27.0') {
+            throw 'This workflow requires source package version 0.27.0'
+          }
+          "date=$([DateTime]::UtcNow.ToString('yyyy-MM-dd'))" >> $env:GITHUB_OUTPUT
+
+      - name: Export the existing package build variables
+        uses: storytold/craft-common-actions/actions/export-app-build-env@c426c7b701cecfd98f44f072ad39835d692f2cf6
+        with:
+          app-name: vectorcraft
+          version: '0.27.0'
+          date: ${{ steps.metadata.outputs.date }}
+          sha: ${{ inputs.source_sha }}
+
+      - name: Check out fonts pinned by the v0.27.0 release
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@c426c7b701cecfd98f44f072ad39835d692f2cf6
+        with:
+          ref: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c
+
+      - name: Check out translations pinned by the source tree
+        id: translations
+        uses: storytold/craft-common-actions/actions/checkout-craft-i18n@c426c7b701cecfd98f44f072ad39835d692f2cf6
+
+      - name: Read the source tree Rust requirements
+        id: rust
+        uses: storytold/craft-common-actions/actions/rust-channel@c426c7b701cecfd98f44f072ad39835d692f2cf6
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install the requested Rust toolchain on the runner
+        uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+          targets: ${{ steps.rust.outputs.targets }}
+          components: ${{ steps.rust.outputs.components }}
+
+      - name: Install the packaging tool on the runner
+        uses: storytold/craft-common-actions/actions/install-wix@c426c7b701cecfd98f44f072ad39835d692f2cf6
+        with:
+          wix-version: '5.0.2'
+
+      - name: Confirm the build has no signing material
+        run: pwsh -NoProfile -File packaging/windows/sign.ps1 -CheckBuildEnvironment
+
+      # The original packager also builds an MSI, which is not uploaded.
+      # It checks PE headers, packaged fonts, CLI startup and DLL exports.
+      - name: Build and package with the existing Windows script
+        run: pwsh -NoProfile -File packaging/windows/package.ps1 -Arch x64
+
+      - name: Record provenance and portable ZIP checksum
+        shell: pwsh
+        env:
+          TRANSLATIONS_SHA: ${{ steps.translations.outputs.rev }}
+        run: |
+          $zip = Join-Path $env:DIST 'vectorcraft-0.27.0-windows-x64-portable.zip'
+          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
+            throw 'The packager did not produce the expected portable ZIP'
+          }
+          $info = @(
+            'Package version: 0.27.0'
+            "Source commit: $env:SOURCE_SHA"
+            "Workflow commit: $env:WORKFLOW_SHA"
+            "Build run: $env:BUILD_RUN_URL"
+            'Target: x86_64-pc-windows-msvc'
+            'Runner: windows-2022 (image version is in the runner setup log)'
+            "Rust: $(& rustc --version)"
+            "Cargo: $(& cargo --version)"
+            'Fonts commit: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c'
+            "Translations commit: $env:TRANSLATIONS_SHA"
+            'Signing: unsigned'
+            'Physical printing: not tested by this workflow'
+          )
+          $info | Set-Content -LiteralPath (Join-Path $env:DIST 'BUILD-INFO.txt') -Encoding utf8
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $([IO.Path]::GetFileName($zip))" |
+            Set-Content -LiteralPath (Join-Path $env:DIST 'SHA256SUMS.txt') -Encoding ascii
+
+      - name: Upload the portable ZIP and provenance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vectorcraft-0.27.0-windows-x64-unsigned-${{ inputs.source_sha }}
+          path: |
+            ${{ runner.temp }}/vectorcraft-portable-output/vectorcraft-0.27.0-windows-x64-portable.zip
+            ${{ runner.temp }}/vectorcraft-portable-output/BUILD-INFO.txt
+            ${{ runner.temp }}/vectorcraft-portable-output/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
