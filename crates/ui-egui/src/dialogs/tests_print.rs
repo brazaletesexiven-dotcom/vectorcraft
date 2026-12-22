@@ -210,6 +210,24 @@ fn print_lengths_show_and_take_the_documents_general_unit() {
     assert!((width - 100.0 * 72.0 / 25.4).abs() < 1e-6, "100 mm is stored as {width} pt");
 }
 
+/// Compact rows share a line without changing their logical left-to-right order.
+#[test]
+fn the_compact_print_rows_keep_related_controls_on_one_line() {
+    let (mut app, _) = app();
+    app.run("file.print", json!({})).unwrap();
+    let texts = window_texts(&mut app);
+    let rect = |name: &str| {
+        texts.iter().find(|(text, _)| text.trim_end_matches(':') == name).map(|(_, rect)| *rect).expect("the control's caption is painted")
+    };
+    for row in [["Copies", "Collate", "Reverse Order"].as_slice(), ["Width", "Height"].as_slice()] {
+        for pair in row.windows(2) {
+            let (first, second) = (rect(pair[0]), rect(pair[1]));
+            assert!(first.top() < second.bottom() && second.top() < first.bottom(), "related controls share a line: {pair:?}");
+            assert!(first.right() <= second.left(), "the row preserves its control order: {pair:?}");
+        }
+    }
+}
+
 #[test]
 fn print_sends_every_page_to_the_chosen_printer_and_keeps_the_settings() {
     let (mut app, jobs) = app();
@@ -2357,10 +2375,23 @@ fn every_number_and_length_field_is_named() {
     ];
     for (section, expected) in sections {
         set(&mut app, "section", json!(section));
-        pump(&mut app);
-        let ctx = ctx(&app);
-        let out = crate::testing::app_frame(&mut app, &ctx, Default::default());
-        let names = field_names(&out);
+        let modes = if section == "General" {
+            let tile = vectorcraft_pdf::PrintScaling::ALL.iter().find(|mode| mode.tiles()).expect("a tiled print mode");
+            vec![json!("custom"), serde_json::to_value(tile).unwrap()]
+        } else {
+            vec![fields(&app)["scaling"].clone()]
+        };
+        let mut names = Vec::new();
+        for mode in modes {
+            set(&mut app, "scaling", mode);
+            if section == "General" && fields(&app)["scaling"] == "custom" {
+                set(&mut app, "copiesPerSheet", json!(true));
+            }
+            pump(&mut app);
+            let ctx = ctx(&app);
+            let out = crate::testing::app_frame(&mut app, &ctx, Default::default());
+            names.extend(field_names(&out));
+        }
         for name in expected {
             assert!(names.iter().any(|n| n == name), "{section}: {name} in {names:?}");
         }
