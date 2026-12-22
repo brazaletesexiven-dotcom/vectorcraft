@@ -8,6 +8,7 @@ use craft::print::ui::Printer;
 use egui::accesskit::Role;
 use serde_json::{Value, json};
 use vectorcraft_engine::Session;
+use vectorcraft_pdf::Choice as _;
 
 use crate::print::{Papers, PrintJob, PrintService};
 use crate::{Services, VectorcraftApp};
