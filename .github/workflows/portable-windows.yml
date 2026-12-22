@@ -35,7 +35,7 @@ jobs:
       CRAFT_ALLOW_UNSIGNED: '1'
       CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
       CRAFT_FONTS_REQUIRED: '1'
-      DIST: ${{ runner.temp }}/vectorcraft-portable-output
+      DIST: ${{ github.workspace }}/vectorcraft-portable-output
     steps:
       - name: Require an immutable source revision
         shell: pwsh
@@ -143,9 +143,9 @@ jobs:
         with:
           name: vectorcraft-0.27.0-windows-x64-unsigned-${{ inputs.source_sha }}
           path: |
-            ${{ runner.temp }}/vectorcraft-portable-output/vectorcraft-0.27.0-windows-x64-portable.zip
-            ${{ runner.temp }}/vectorcraft-portable-output/BUILD-INFO.txt
-            ${{ runner.temp }}/vectorcraft-portable-output/SHA256SUMS.txt
+            ${{ github.workspace }}/vectorcraft-portable-output/vectorcraft-0.27.0-windows-x64-portable.zip
+            ${{ github.workspace }}/vectorcraft-portable-output/BUILD-INFO.txt
+            ${{ github.workspace }}/vectorcraft-portable-output/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
