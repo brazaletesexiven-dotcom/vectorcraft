@@ -8,7 +8,12 @@ on:
         description: Full commit SHA in this fork (baseline is v0.27.0)
         required: true
         type: string
-        default: afcec8a0331eda50a9f2fd5063b6bf8b846bb099
+        default: c9fd502ee92264f7d40362c0c9811bed43b6f24d
+      run_print_ui_checks:
+        description: Run formatting, UI lint and mock print dialog tests
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ jobs:
   portable:
     if: github.event_name == 'workflow_dispatch' && github.event.repository.fork
     runs-on: windows-2022
-    timeout-minutes: 180
+    timeout-minutes: 240
     defaults:
       run:
         shell: cmd
@@ -31,6 +36,7 @@ jobs:
       BUILD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
       RUST_BACKTRACE: '1'
       CRAFT_ALLOW_UNSIGNED: '1'
       CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
@@ -110,10 +116,24 @@ jobs:
       - name: Build and package with the existing Windows script
         run: pwsh -NoProfile -File packaging/windows/package.ps1 -Arch x64
 
+      # Tests use mock print services and never submit a physical print job.
+      - name: Check formatting and the print window
+        if: inputs.run_print_ui_checks
+        run: |
+          cargo fmt --all -- --check
+          if errorlevel 1 exit /b %errorlevel%
+          cargo clippy --release --locked -p vectorcraft-ui-egui --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --release --locked -p vectorcraft-ui-egui --lib --target x86_64-pc-windows-msvc dialogs::tests_print
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --release --locked -p vectorcraft-ui-egui --lib --target x86_64-pc-windows-msvc dialogs::print::
+          if errorlevel 1 exit /b %errorlevel%
+
       - name: Record provenance and portable ZIP checksum
         shell: pwsh
         env:
           TRANSLATIONS_SHA: ${{ steps.translations.outputs.rev }}
+          PRINT_UI_CHECKS: ${{ inputs.run_print_ui_checks }}
         run: |
           $zip = Join-Path $env:DIST 'vectorcraft-0.27.0-windows-x64-portable.zip'
           if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
@@ -130,6 +150,7 @@ jobs:
             "Cargo: $(& cargo --version)"
             'Fonts commit: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c'
             "Translations commit: $env:TRANSLATIONS_SHA"
+            "Print UI checks requested: $env:PRINT_UI_CHECKS"
             'Signing: unsigned'
             'Physical printing: not tested by this workflow'
           )
