@@ -1,0 +1,70 @@
+name: Windows print paper checks - manual
+run-name: Print paper checks - ${{ inputs.library_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      library_sha:
+        description: Immutable experimental craft-libs revision
+        required: true
+        type: string
+        default: 7251bc8eeff03f7e904d61a8219850b7fd6455ea
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-windows-paper-checks
+  cancel-in-progress: false
+
+jobs:
+  paper:
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.fork
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: cmd
+    env:
+      LIBRARY_SHA: ${{ inputs.library_sha }}
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_BACKTRACE: '1'
+    steps:
+      - name: Require an immutable library revision
+        shell: pwsh
+        run: |
+          if ($env:LIBRARY_SHA -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'library_sha must be a full lowercase 40-character commit SHA'
+          }
+
+      - name: Check out the experimental print library
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: brazaletesexiven-dotcom/craft-libs
+          ref: ${{ inputs.library_sha }}
+          persist-credentials: false
+
+      # Same reviewed Rust action and toolchain as the portable application build.
+      - name: Prepare Rust on the cloud runner
+        uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: '1.100.0'
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Check print formatting
+        run: cargo fmt -p craft-print -- --check
+
+      - name: Check the Windows print backend
+        run: cargo clippy --locked -p craft-print --all-targets -- -D warnings
+
+      # Only synthetic ticket/schema trials are selected. No installed printer is used.
+      - name: Test paper and ticket validation without printing
+        run: |
+          cargo test --locked -p craft-print --lib ticket::tests
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --locked -p craft-print --lib windows::tests::a_custom_paper
+          if errorlevel 1 exit /b %errorlevel%
