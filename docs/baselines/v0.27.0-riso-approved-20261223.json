@@ -1,0 +1,55 @@
+{
+  "id": "v0.27.0-riso-approved-20261223",
+  "version": "0.27.0",
+  "application": {
+    "repository": "brazaletesexiven-dotcom/vectorcraft",
+    "commit": "62ae2d9be1198511dc97a8a56fdcbc8c7c053d23",
+    "stableBranch": "stable/windows-riso-v0.27.0"
+  },
+  "shared": {
+    "repository": "brazaletesexiven-dotcom/craft-libs",
+    "commit": "7251bc8eeff03f7e904d61a8219850b7fd6455ea",
+    "stableBranch": "stable/custom-paper-v0.27.0"
+  },
+  "fonts": {
+    "repository": "storytold/craft-fonts",
+    "commit": "16bbfc3d451fad51971ca3f2a28c1e69e279b67c",
+    "folderId": "3534463c48f82c90"
+  },
+  "toolchain": {
+    "rust": "1.100.0",
+    "msvc": "14.44.35207",
+    "sdk": "10.0.22621.0",
+    "profile": "release",
+    "debug": 0,
+    "crt": "static",
+    "jobs": 2
+  },
+  "executables": {
+    "vectorcraft.exe": "0dc8e723ff0932beb521aab18cdb1a966529a1708dfda016185204352e68ece9",
+    "vectorcraft-cli.exe": "8ca929dd99e712139c39131427e9793c29b5a137754b5a694508002820bfa64c"
+  },
+  "validation": {
+    "localBuild": "success; 88m 58s",
+    "backendTests": {
+      "passed": 35,
+      "run": "https://github.com/brazaletesexiven-dotcom/vectorcraft/actions/runs/51357233208"
+    },
+    "physicalPrint": {
+      "reportedBy": "operator",
+      "printerClass": "RISO duplicator",
+      "result": "successful",
+      "scope": "No specific dimensions, scale measurement or full driver feature matrix reported"
+    }
+  },
+  "included": [
+    "Bounded CustomMediaSize / PSCustomMediaSize negotiation",
+    "Orientation and both dimensions validated",
+    "GDI DEVMODE round-trip dimension validation",
+    "Fixed paper priority; no automatic print retries"
+  ],
+  "excluded": [
+    "Separate print-dialog redesign",
+    "New print-route selector"
+  ]
+}
