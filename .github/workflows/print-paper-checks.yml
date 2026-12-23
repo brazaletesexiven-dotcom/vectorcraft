@@ -46,6 +46,13 @@ jobs:
           repository: brazaletesexiven-dotcom/craft-libs
           ref: ${{ inputs.library_sha }}
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Require approved shared printing ancestry
+        run: |
+          git merge-base --is-ancestor origin/stable/custom-paper-v0.27.0 HEAD
+          if errorlevel 1 exit /b %errorlevel%
 
       # Same reviewed Rust action and toolchain as the portable application build.
       - name: Prepare Rust on the cloud runner

@@ -5,10 +5,15 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Full commit SHA in this fork (baseline is v0.27.0)
+        description: Full cumulative commit SHA descending from the approved stable branch
         required: true
         type: string
-        default: c9fd502ee92264f7d40362c0c9811bed43b6f24d
+        default: 99d9f8361bceb5ba995bb547be1843f2c03ac852
+      validate_only:
+        description: Verify source and library ancestry only; no compilation or artefact
+        required: true
+        type: boolean
+        default: false
       run_print_ui_checks:
         description: Run formatting, UI lint and mock print dialog tests
         required: true
@@ -36,6 +41,10 @@ jobs:
       BUILD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
       RUST_BACKTRACE: '1'
       CRAFT_ALLOW_UNSIGNED: '1'
@@ -56,6 +65,8 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Verify source and record build date
         id: metadata
@@ -71,9 +82,47 @@ jobs:
           if ($version -cne '0.27.0') {
             throw 'This workflow requires source package version 0.27.0'
           }
+          if ('${{ inputs.run_print_ui_checks }}' -ne 'true') {
+            throw 'Print regressions are mandatory for candidates from the approved base'
+          }
+          & git merge-base --is-ancestor origin/stable/windows-riso-v0.27.0 HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source does not descend from the latest approved stable branch' }
+          $lines = @(Get-Content Cargo.toml, apps/vectorcraft-web/Cargo.toml | Where-Object { $_ -match 'git\s*=.*craft-libs' })
+          if ($lines.Count -eq 0) { throw 'No craft-libs dependencies found' }
+          $pins = @()
+          foreach ($line in $lines) {
+            if ($line -notmatch 'git\s*=\s*"https://github.com/brazaletesexiven-dotcom/craft-libs"') { throw 'Unexpected shared-library repository' }
+            $pin = [regex]::Match($line, 'rev\s*=\s*"([0-9a-f]{40})"').Groups[1].Value
+            if (-not $pin) { throw 'Shared library must use a full immutable revision' }
+            $pins += $pin
+          }
+          $unique = @($pins | Select-Object -Unique)
+          if ($unique.Count -ne 1) { throw 'All shared dependencies must use one revision' }
+          $library = $unique[0]
+          $locked = @(Get-Content Cargo.lock | Where-Object { $_ -match '^source = .*craft-libs' })
+          $expected = 'source = "git+https://github.com/brazaletesexiven-dotcom/craft-libs?rev=' + $library + '#' + $library + '"'
+          if ($locked.Count -eq 0 -or @($locked | Where-Object { $_ -cne $expected }).Count -gt 0) { throw 'Cargo.lock and manifests disagree on craft-libs' }
+          "library=$library" >> $env:GITHUB_OUTPUT
           "date=$([DateTime]::UtcNow.ToString('yyyy-MM-dd'))" >> $env:GITHUB_OUTPUT
 
+
+      - name: Check out the exact shared-library revision for regressions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: brazaletesexiven-dotcom/craft-libs
+          ref: ${{ steps.metadata.outputs.library }}
+          path: _validation/craft-libs
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Require cumulative shared printing history
+        run: |
+          git -C _validation/craft-libs merge-base --is-ancestor origin/stable/custom-paper-v0.27.0 HEAD
+          if errorlevel 1 exit /b %errorlevel%
+
       - name: Export the existing package build variables
+        if: ${{ !inputs.validate_only }}
         uses: storytold/craft-common-actions/actions/export-app-build-env@c426c7b701cecfd98f44f072ad39835d692f2cf6
         with:
           app-name: vectorcraft
@@ -82,43 +131,64 @@ jobs:
           sha: ${{ inputs.source_sha }}
 
       - name: Check out fonts pinned by the v0.27.0 release
+        if: ${{ !inputs.validate_only }}
         uses: storytold/craft-common-actions/actions/checkout-craft-fonts@c426c7b701cecfd98f44f072ad39835d692f2cf6
         with:
           ref: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c
 
       - name: Check out translations pinned by the source tree
+        if: ${{ !inputs.validate_only }}
         id: translations
         uses: storytold/craft-common-actions/actions/checkout-craft-i18n@c426c7b701cecfd98f44f072ad39835d692f2cf6
 
       - name: Read the source tree Rust requirements
+        if: ${{ !inputs.validate_only }}
         id: rust
         uses: storytold/craft-common-actions/actions/rust-channel@c426c7b701cecfd98f44f072ad39835d692f2cf6
         with:
           targets: x86_64-pc-windows-msvc
 
       - name: Install the requested Rust toolchain on the runner
+        if: ${{ !inputs.validate_only }}
         uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
         with:
           toolchain: ${{ steps.rust.outputs.toolchain }}
           targets: ${{ steps.rust.outputs.targets }}
           components: ${{ steps.rust.outputs.components }}
 
+
+      # Only synthetic schema/ticket trials are selected; no queue or driver is contacted.
+      - name: Mandatory custom-paper and PrintTicket regressions
+        if: ${{ !inputs.validate_only }}
+        run: |
+          cargo fmt --manifest-path _validation/craft-libs/Cargo.toml -p craft-print -- --check
+          if errorlevel 1 exit /b %errorlevel%
+          cargo clippy --manifest-path _validation/craft-libs/Cargo.toml --locked -p craft-print --all-targets -- -D warnings
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --manifest-path _validation/craft-libs/Cargo.toml --locked -p craft-print --lib ticket::tests
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --manifest-path _validation/craft-libs/Cargo.toml --locked -p craft-print --lib windows::tests::a_custom_paper
+          if errorlevel 1 exit /b %errorlevel%
+
       - name: Install the packaging tool on the runner
+        if: ${{ !inputs.validate_only }}
         uses: storytold/craft-common-actions/actions/install-wix@c426c7b701cecfd98f44f072ad39835d692f2cf6
         with:
           wix-version: '5.0.2'
 
       - name: Confirm the build has no signing material
+        if: ${{ !inputs.validate_only }}
         run: pwsh -NoProfile -File packaging/windows/sign.ps1 -CheckBuildEnvironment
 
       # The original packager also builds an MSI, which is not uploaded.
       # It checks PE headers, packaged fonts, CLI startup and DLL exports.
       - name: Build and package with the existing Windows script
+        if: ${{ !inputs.validate_only }}
         run: pwsh -NoProfile -File packaging/windows/package.ps1 -Arch x64
 
       # Tests use mock print services and never submit a physical print job.
       - name: Check formatting and the print window
-        if: inputs.run_print_ui_checks
+        if: inputs.run_print_ui_checks && !inputs.validate_only
         run: |
           cargo fmt --all -- --check
           if errorlevel 1 exit /b %errorlevel%
@@ -130,10 +200,12 @@ jobs:
           if errorlevel 1 exit /b %errorlevel%
 
       - name: Record provenance and portable ZIP checksum
+        if: ${{ !inputs.validate_only }}
         shell: pwsh
         env:
           TRANSLATIONS_SHA: ${{ steps.translations.outputs.rev }}
           PRINT_UI_CHECKS: ${{ inputs.run_print_ui_checks }}
+          SHARED_LIBRARY_SHA: ${{ steps.metadata.outputs.library }}
         run: |
           $zip = Join-Path $env:DIST 'vectorcraft-0.27.0-windows-x64-portable.zip'
           if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
@@ -143,6 +215,11 @@ jobs:
             'Package version: 0.27.0'
             "Source commit: $env:SOURCE_SHA"
             "Workflow commit: $env:WORKFLOW_SHA"
+            "craft-libs commit: $env:SHARED_LIBRARY_SHA"
+            "Built at UTC: $([DateTime]::UtcNow.ToString('o'))"
+            'Backend regression selections: ticket::tests; windows::tests::a_custom_paper (passed)'
+            'Print dialog mock regression selections: passed'
+            'Baseline changes: bounded custom paper; dimensions/orientation and GDI conversion checks; no print retries'
             "Build run: $env:BUILD_RUN_URL"
             'Target: x86_64-pc-windows-msvc'
             'Runner: windows-2022 (image version is in the runner setup log)'
@@ -155,11 +232,48 @@ jobs:
             'Physical printing: not tested by this workflow'
           )
           $info | Set-Content -LiteralPath (Join-Path $env:DIST 'BUILD-INFO.txt') -Encoding utf8
+
+
+          $changes = @(& git log --format='%h %s' 62ae2d9be1198511dc97a8a56fdcbc8c7c053d23..HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to record cumulative changes' }
+          if ($changes.Count -eq 0) { $changes = @('Approved custom-paper baseline; no later source commits.') }
+          $changes | Set-Content -LiteralPath (Join-Path $env:DIST 'CHANGES.txt') -Encoding utf8
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
+          try {
+            $gui = @($archive.Entries | Where-Object { $_.FullName -match '(^|/)vectorcraft\.exe$' })
+            $cli = @($archive.Entries | Where-Object { $_.FullName -match '(^|/)vectorcraft-cli\.exe$' })
+            if ($gui.Count -ne 1 -or $cli.Count -ne 1) { throw 'Portable must contain one GUI and one CLI executable' }
+            $sums = @()
+            foreach ($entry in @($gui[0], $cli[0])) {
+              $stream = $entry.Open()
+              $sha = [Security.Cryptography.SHA256]::Create()
+              try { $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+              finally { $sha.Dispose(); $stream.Dispose() }
+              $sums += "$digest  $([IO.Path]::GetFileName($entry.FullName))"
+            }
+            $prefix = $gui[0].FullName.Substring(0, $gui[0].FullName.Length - 'vectorcraft.exe'.Length)
+            $metadata = @{
+              'BUILD-INFO.txt' = ($info -join "`n") + "`n"
+              'CHANGES.txt' = ($changes -join "`n") + "`n"
+              'SHA256SUMS.txt' = ($sums -join "`n") + "`n"
+            }
+            foreach ($name in $metadata.Keys) {
+              $old = $archive.GetEntry($prefix + $name)
+              if ($old) { $old.Delete() }
+              $entry = $archive.CreateEntry($prefix + $name)
+              $stream = $entry.Open()
+              $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($false))
+              try { $writer.Write($metadata[$name]) } finally { $writer.Dispose() }
+            }
+            $sums | Set-Content -LiteralPath (Join-Path $env:DIST 'SHA256SUMS-executables.txt') -Encoding ascii
+          } finally { $archive.Dispose() }
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $([IO.Path]::GetFileName($zip))" |
             Set-Content -LiteralPath (Join-Path $env:DIST 'SHA256SUMS.txt') -Encoding ascii
 
       - name: Upload the portable ZIP and provenance
+        if: ${{ !inputs.validate_only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vectorcraft-0.27.0-windows-x64-unsigned-${{ inputs.source_sha }}
@@ -167,6 +281,8 @@ jobs:
             ${{ github.workspace }}/vectorcraft-portable-output/vectorcraft-0.27.0-windows-x64-portable.zip
             ${{ github.workspace }}/vectorcraft-portable-output/BUILD-INFO.txt
             ${{ github.workspace }}/vectorcraft-portable-output/SHA256SUMS.txt
+            ${{ github.workspace }}/vectorcraft-portable-output/SHA256SUMS-executables.txt
+            ${{ github.workspace }}/vectorcraft-portable-output/CHANGES.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
