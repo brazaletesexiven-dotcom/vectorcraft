@@ -33,7 +33,7 @@ jobs:
       CRAFT_FONTS_REQUIRED: '1'
       VECTORCRAFT_PACKAGED: '1'
       CRAFT_ALLOW_UNSIGNED: '1'
-      PORTABLE_DIR: ${{ runner.temp }}/VectorCraft-0.27.0-windows-x64-quick
+      PORTABLE_DIR: ${{ github.workspace }}/_portable-quick
     steps:
       - name: Validate source input
         run: node -e "if(!/^[a-f0-9]{40}$/.test(process.env.SOURCE_SHA))throw Error('A full source SHA is required')"
@@ -57,6 +57,7 @@ jobs:
           echo /craft-fonts/>>.git/info/exclude
           echo /target/>>.git/info/exclude
           echo /dist/>>.git/info/exclude
+          echo /_portable-quick/>>.git/info/exclude
       - name: Check out pinned fonts
         uses: storytold/craft-common-actions/actions/checkout-craft-fonts@c426c7b701cecfd98f44f072ad39835d692f2cf6
         with:
