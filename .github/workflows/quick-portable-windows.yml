@@ -1,0 +1,135 @@
+name: Windows x64 quick portable - manual unsigned
+run-name: Quick portable - ${{ inputs.source_sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact reviewed experimental source commit
+        required: true
+        type: string
+        default: c5fb2bdfdb85484ef31d63cc450a08c960af1e17
+permissions:
+  contents: read
+concurrency:
+  group: manual-windows-x64-quick-portable
+  cancel-in-progress: false
+jobs:
+  portable:
+    if: github.event.repository.fork
+    runs-on: windows-2022
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: cmd
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      VC_CANDIDATE_LIBRARY: 888701450d9bf38085f64289fbb86af002628172
+      VC_LIBRARY_DIR: ${{ github.workspace }}/_validation/craft-libs
+      VC_BUILD_PROFILE: quick
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+      CRAFT_FONTS_REQUIRED: '1'
+      VECTORCRAFT_PACKAGED: '1'
+      CRAFT_ALLOW_UNSIGNED: '1'
+      PORTABLE_DIR: ${{ runner.temp }}/VectorCraft-0.27.0-windows-x64-quick
+    steps:
+      - name: Validate source input
+        run: node -e "if(!/^[a-f0-9]{40}$/.test(process.env.SOURCE_SHA))throw Error('A full source SHA is required')"
+      - name: Check out the exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Check out the matching shared library
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: brazaletesexiven-dotcom/craft-libs
+          ref: 888701450d9bf38085f64289fbb86af002628172
+          path: _validation/craft-libs
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exclude runner-only folders from source status
+        run: |
+          echo /_validation/>>.git/info/exclude
+          echo /craft-fonts/>>.git/info/exclude
+          echo /target/>>.git/info/exclude
+          echo /dist/>>.git/info/exclude
+      - name: Check out pinned fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@c426c7b701cecfd98f44f072ad39835d692f2cf6
+        with:
+          ref: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c
+      - name: Read Rust requirements
+        id: rust
+        uses: storytold/craft-common-actions/actions/rust-channel@c426c7b701cecfd98f44f072ad39835d692f2cf6
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Install Rust on the runner
+        uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+          targets: ${{ steps.rust.outputs.targets }}
+          components: ${{ steps.rust.outputs.components }}
+      - name: Reuse the suite dependency cache
+        uses: storytold/craft-common-actions/actions/rust-cache@c426c7b701cecfd98f44f072ad39835d692f2cf6
+        with:
+          cache-version: v027-quick-1
+          save-if: 'true'
+      - name: Verify source, ancestry, pins and fonts
+        run: |
+          node -e "const c=require('child_process');if(c.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()!==process.env.SOURCE_SHA)throw Error('Source mismatch')"
+          if errorlevel 1 exit /b %errorlevel%
+          node tools/windows/approved-base/verify-base.cjs
+          if errorlevel 1 exit /b %errorlevel%
+          cargo fmt -p vectorcraft-ui-egui -- --check
+          if errorlevel 1 exit /b %errorlevel%
+      - name: Test compact AI tools and toolbar access
+        run: |
+          cargo test --profile quick --locked --target x86_64-pc-windows-msvc -p vectorcraft-ui-egui --lib panels::ai_vector::tests
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --profile quick --locked --target x86_64-pc-windows-msvc -p vectorcraft-ui-egui --lib toolbar::tests::the_ai_toolbar_button_opens_its_panel_without_selecting_a_canvas_tool
+          if errorlevel 1 exit /b %errorlevel%
+      - name: Test printing UI, icons and mocked image adapter
+        run: |
+          cargo test --profile quick --locked --target x86_64-pc-windows-msvc -p vectorcraft-ui-egui --lib dialogs::tests_print
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --profile quick --locked --target x86_64-pc-windows-msvc -p vectorcraft-ui-egui --lib icons::tests
+          if errorlevel 1 exit /b %errorlevel%
+          cargo test --profile quick --locked --target x86_64-pc-windows-msvc -p craft-ai-images
+          if errorlevel 1 exit /b %errorlevel%
+      - name: Build unsigned quick executables
+        run: |
+          cargo build --profile quick --locked --target x86_64-pc-windows-msvc -p vectorcraft -p vectorcraft-cli
+          if errorlevel 1 exit /b %errorlevel%
+          set "VECTORCRAFT_BUILD_SHA=%SOURCE_SHA%"
+          node tools/windows/approved-base/build-receipt.cjs
+          if errorlevel 1 exit /b %errorlevel%
+      - name: Package with the verified portable helper
+        run: |
+          node -e "const f=require('fs'),p=require('path').join(process.env.CARGO_TARGET_DIR,'approved-build-receipt.json'),r=JSON.parse(f.readFileSync(p,'utf8'));r.tests='Quick checks passed: compact AI panels, AI toolbar, mocked print dialog, icons, image adapter. No real API key, generation or printing. Full native print-library gate and manual validation are not certified by this quick workflow.';f.writeFileSync(p,JSON.stringify(r,null,2))"
+          if errorlevel 1 exit /b %errorlevel%
+          node tools/windows/approved-base/package.cjs "%PORTABLE_DIR%"
+          if errorlevel 1 exit /b %errorlevel%
+          node -e "const f=require('fs'),p=require('path'),d=p.join(process.env.PORTABLE_DIR,'VectorCraftData');f.mkdirSync(d);f.writeFileSync(p.join(d,'ui.json'),JSON.stringify({engine_prefs:{uiToolIcons:'solid',interfaceLanguage:'es'}}));f.writeFileSync(p.join(process.env.PORTABLE_DIR,'QUICK-BUILD.txt'),'Experimental quick build with reduced optimization. Separate AI connection panel. No API key or user data included. Manual UI and physical printing validation pending.')"
+          if errorlevel 1 exit /b %errorlevel%
+          "%PORTABLE_DIR%\vectorcraft-cli.exe" --version
+          if errorlevel 1 exit /b %errorlevel%
+          mkdir dist
+          tar.exe -a -c -f dist/VectorCraft-0.27.0-windows-x64-quick.zip -C "%PORTABLE_DIR%" .
+          if errorlevel 1 exit /b %errorlevel%
+          tar.exe -t -f dist/VectorCraft-0.27.0-windows-x64-quick.zip
+          if errorlevel 1 exit /b %errorlevel%
+          node -e "const f=require('fs'),c=require('crypto'),p='dist/VectorCraft-0.27.0-windows-x64-quick.zip';f.writeFileSync('dist/SHA256SUMS.txt',c.createHash('sha256').update(f.readFileSync(p)).digest('hex')+'  VectorCraft-0.27.0-windows-x64-quick.zip\n')"
+          if errorlevel 1 exit /b %errorlevel%
+      - name: Upload quick portable ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vectorcraft-0.27.0-windows-x64-quick-${{ inputs.source_sha }}
+          path: |
+            dist/VectorCraft-0.27.0-windows-x64-quick.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
