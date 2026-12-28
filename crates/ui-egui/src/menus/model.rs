@@ -1537,6 +1537,12 @@ mod tests {
         assert_eq!(icon(&app, "rectangle").as_deref(), Some("dc-rect"));
         assert_eq!(icon(&app, "selection").as_deref(), Some("dc-selection"));
         assert_ne!(app.menus.catalog_generation(), classic, "the catalog's generation moves with the set");
+        let current = app.menus.catalog_generation();
+        app.run("prefs.set", json!({"key": "uiToolIcons", "value": "solid"})).unwrap();
+        refresh(&mut app, &ctx);
+        assert_eq!(icon(&app, "rectangle").as_deref(), Some("dc-solid-rect"));
+        assert_eq!(icon(&app, "spiral").as_deref(), Some("dc-spiral"), "other tools retain their current icons");
+        assert_ne!(app.menus.catalog_generation(), current, "switching to Solid refreshes the command icons");
         app.run("prefs.set", json!({"key": "uiToolIcons", "value": "classic"})).unwrap();
         refresh(&mut app, &ctx);
         assert_eq!(icon(&app, "spiral").as_deref(), Some("dc-spiral"));

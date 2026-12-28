@@ -125,7 +125,7 @@ pub(super) fn with_file(place: &Value, path: Option<&str>, name: &str, file: &Di
 
 /// `doc`'s first artboard rendered for a preview picture, its longer side [`PREVIEW_PX`] points; `None` for a
 /// document without an artboard.
-pub(super) fn render_preview(
+pub(crate) fn render_preview(
     app: &mut VectorcraftApp,
     ctx: &egui::Context,
     doc: &vectorcraft_engine::doc::Document,

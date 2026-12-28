@@ -49,6 +49,8 @@ pub static CLASSIC_ICONS: AppIcons = AppIcons::new("vectorcraft-classic", Some(2
 pub enum ToolIcons {
     /// The tool icons of this version.
     Current,
+    /// Filled silhouettes for common tools, with current icons for the remaining tools.
+    Solid,
     /// The tool icons of version 0.24 where available, with the shared Spiral icon and Classic icons of their own for
     /// the Enclosing Lasso and Slice Selection tools. Every tool shows an icon no other tool shows: the tools that
     /// showed another tool's icon in 0.24 (the Symbolism tools other than the Symbol Sprayer, the Graph tools other
@@ -59,18 +61,60 @@ pub enum ToolIcons {
 }
 
 impl ToolIcons {
-    /// The set `prefs` choose: Current for `current`, else Classic.
+    /// The set selected in preferences; unknown or older values keep Classic.
     pub fn of(prefs: &vectorcraft_engine::Prefs) -> Self {
-        if prefs.ui_tool_icons == "current" { ToolIcons::Current } else { ToolIcons::Classic }
+        match prefs.ui_tool_icons.as_str() {
+            "solid" => ToolIcons::Solid,
+            "current" => ToolIcons::Current,
+            _ => ToolIcons::Classic,
+        }
     }
 
     /// The icon this set shows for the tool-catalogue icon name `name`.
     pub fn tool_icon(self, name: &str) -> &'static str {
         match self {
             ToolIcons::Current => tool_icon(name),
+            ToolIcons::Solid => solid_tool_icon(name).unwrap_or_else(|| tool_icon(name)),
             ToolIcons::Classic => classic_tool_icon(name).unwrap_or_else(|| tool_icon(name)),
         }
     }
+}
+
+/// Original filled drawings for common tools; other tools retain their current icon.
+fn solid_tool_icon(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "tool-selection" => "dc-solid-selection",
+        "tool-direct" => "dc-solid-direct",
+        "tool-pen" => "dc-solid-pen",
+        "tool-pen-add" => "dc-solid-pen-add",
+        "tool-pen-delete" => "dc-solid-pen-delete",
+        "tool-pencil" => "dc-solid-pencil",
+        "tool-brush" => "dc-solid-brush",
+        "tool-eraser" => "dc-solid-eraser",
+        "tool-lasso" => "dc-solid-lasso",
+        "tool-rect" => "dc-solid-rect",
+        "tool-ellipse" => "dc-solid-ellipse",
+        "tool-polygon" => "dc-solid-polygon",
+        "tool-shaper" => "dc-solid-shaper",
+        "tool-curvature" => "dc-solid-curvature",
+        "tool-type" => "dc-solid-type",
+        "tool-rotate" => "dc-solid-rotate",
+        "tool-reflect" => "dc-solid-reflect",
+        "tool-scale" => "dc-solid-scale",
+        "tool-width" => "dc-solid-width",
+        "tool-perspective" => "dc-solid-perspective",
+        "tool-shape-builder" => "dc-solid-shape-builder",
+        "tool-gradient" => "dc-solid-gradient",
+        "tool-eyedropper" => "dc-solid-eyedropper",
+        "tool-blend" => "dc-solid-blend",
+        "tool-artboard" => "dc-solid-artboard",
+        "tool-hand" => "dc-solid-hand",
+        "tool-zoom" => "dc-solid-zoom",
+        "tool-rotate-view" => "dc-solid-rotate-view",
+        "tool-mesh" => "dc-solid-mesh",
+        "tool-free-transform" => "dc-solid-free-transform",
+        _ => return None,
+    })
 }
 
 /// The icon 0.24 showed for the tool-catalogue icon name `name`, where it differs from [`tool_icon`]'s or the
@@ -491,7 +535,7 @@ mod tests {
     fn every_tool_has_an_icon_no_other_tool_uses() {
         register();
         craft::ui::primitives::register_app_icons(&CLASSIC_ICONS);
-        for set in [ToolIcons::Current, ToolIcons::Classic] {
+        for set in [ToolIcons::Current, ToolIcons::Classic, ToolIcons::Solid] {
             let mut users: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
             for tool in vectorcraft_tools::catalog::all_tools() {
                 let name = set.tool_icon(tool.icon);

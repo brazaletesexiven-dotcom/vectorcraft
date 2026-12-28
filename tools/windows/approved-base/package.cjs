@@ -5,7 +5,9 @@ const {createReadStream}=require('node:fs');
 const src=path.resolve(__dirname,'../../..');
 const cache=process.env.CARGO_TARGET_DIR||'C:/proyectos/vectorcraft-local-build';
 const receiptPath=path.join(cache,'approved-build-receipt.json');
-const target=path.join(cache,'x86_64-pc-windows-msvc/release');
+const cargoProfile=process.env.VC_BUILD_PROFILE||'release';
+if(!['release','quick'].includes(cargoProfile))throw Error('Unsupported package profile.');
+const target=path.join(cache,'x86_64-pc-windows-msvc',cargoProfile);
 const dest=process.argv[2];
 if(!dest||!path.isAbsolute(dest))throw Error('Provide a new absolute portable folder path.');
 async function hash(file){const h=crypto.createHash('sha256');for await(const b of createReadStream(file))h.update(b);return h.digest('hex');}
@@ -28,6 +30,7 @@ async function pe(file,subsystem){
 }
 (async()=>{
  const receipt=JSON.parse(await fs.readFile(receiptPath,'utf8'));
+ if((receipt.cargoProfile||'release')!==cargoProfile)throw Error('Package profile differs from the build receipt.');
  if(!/^[0-9a-f]{40}$/.test(receipt.source))throw Error('Invalid build receipt');
  if(!process.argv.includes('--verify-only')&&await fs.stat(dest).then(()=>true).catch(()=>false))throw Error('Output already exists: '+dest);
  const gui=path.join(target,'vectorcraft.exe'), cli=path.join(target,'vectorcraft-cli.exe');

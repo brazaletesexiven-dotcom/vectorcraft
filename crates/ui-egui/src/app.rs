@@ -285,6 +285,7 @@ impl VectorcraftApp {
             placing: Default::default(),
             trace_runs: Default::default(),
             concept_runs: Default::default(),
+            ai_panel: Default::default(),
             retype_runs: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             language_packs: Default::default(),
@@ -478,6 +479,9 @@ impl VectorcraftApp {
         plugin_runs::poll(self);
         trace_runs::poll(self);
         crate::panels::concept_vector::poll(self);
+        if let Some(message) = self.session.poll_ai_vector() {
+            self.status(message);
+        }
         placing::poll(self);
         retype_runs::poll(self);
         // The handlers' time counts toward the frame-time sample, as the delivery after the UI
@@ -766,6 +770,7 @@ impl VectorcraftApp {
             || !self.trace_runs.running.is_empty()
             || self.retype_runs.running.is_some()
             || self.concept_runs.busy()
+            || self.session.ai_vector_busy()
         {
             // Keep the status bar's progress moving and pick the result up when it arrives.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));

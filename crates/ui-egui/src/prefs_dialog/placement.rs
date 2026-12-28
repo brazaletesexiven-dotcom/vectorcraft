@@ -36,6 +36,7 @@ const fn section(title: &'static str, keys: &'static [&'static str]) -> Section 
 /// `resetWarningDialogs`, `scriptAccess`, `editOriginal`, `transparencyGridPreview`, `renderThreadsAutomatic` and the
 /// rows that open an options dialog (`open…Options`).
 pub(super) const PREF_PLACEMENT: &[Page] = &[
+    Page { id: "Artificial Intelligence", sections: &[section("OpenAI", &["aiOpenaiModel", "openAiCredentials"])] },
     Page {
         id: "General",
         sections: &[

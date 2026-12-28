@@ -138,6 +138,8 @@ struct Open {
     preview_failed: Option<crate::print::PpdInstant>,
     /// The printer row's driver controls, as the dialog was last given them.
     driver: DriverControls,
+    /// Whether Advanced offers the existing direct-PDF control on this platform.
+    direct_pdf_available: bool,
     /// The printer the Media list was made for, and the paper sizes its driver offers (while its lookup runs, the sizes
     /// of the printer before it).
     papers: (String, Vec<Paper>),
@@ -563,14 +565,11 @@ fn start(
         printers.iter().find(|p| p.default).or(printers.first().filter(|_| service)).map_or_else(|| PDF_FILE.to_string(), |p| p.name.clone()),
     );
     state.printers = printers;
-    let mut header = if service && cfg!(windows) {
-        vec![
-            Param::new("directPdf", tl!("Send PDF directly (bypass driver)"), ParamKind::bool(false))
-                .tooltip(tl!("Writes the print-ready PDF to the printer's TCP/IP RAW port, for PCL-only drivers that change the custom page size.")),
-        ]
-    } else {
-        vec![]
-    };
+    let direct_pdf_available = service && cfg!(windows);
+    let mut header = vec![];
+    if mode == PrintMode::Print {
+        header.insert(0, ppd_path_row());
+    }
     if cfg!(target_arch = "wasm32") {
         header.push(Param::custom("__ppd.unavailable", "", |ui, _, _| {
             Text::new(tl!("PPD files are unavailable here. Saved paper settings are used instead.")).show(ui)
@@ -597,14 +596,16 @@ fn start(
     let lists = Lists::of(app, &papers, &media, ppd.as_ref());
     let media: Vec<String> = lists.media.iter().map(|(i, _)| i.clone()).collect();
     let companions = postscript_companions(mode, &state.settings.destination, lists.ppd_level2());
-    let mut hosted = HostedPrint::new(state, fields, sections(&lists, crate::canvas::rulers::general_lengths(app)))
-        .mode(mode)
-        .layout(PrintLayout::Sections)
-        .driver(driver)
-        .header(header)
-        .json_form(|fields, out| out.extend(nested(form::json_of(&KEYS, fields))))
-        .check_name(move |name: &str| refusal(&taken, &named, name).map(|_| PresetError::NameTaken))
-        .held_ok();
+    let mut hosted =
+        HostedPrint::new(state, fields, presented_sections(&lists, crate::canvas::rulers::general_lengths(app), mode, direct_pdf_available))
+            .mode(mode)
+            .layout(PrintLayout::Sections)
+            .compact_sections(mode == PrintMode::Print)
+            .driver(driver)
+            .header(header)
+            .json_form(|fields, out| out.extend(nested(form::json_of(&KEYS, fields))))
+            .check_name(move |name: &str| refusal(&taken, &named, name).map(|_| PresetError::NameTaken))
+            .held_ok();
     let discovery = (background && mode == PrintMode::Print).then(|| discover(app));
     if discovery.is_some() {
         hosted.set_settings_valid(false);
@@ -634,6 +635,7 @@ fn start(
         submission: None,
         preview_failed: None,
         driver,
+        direct_pdf_available,
         papers: (printer, papers),
         papers_pending,
         media,
@@ -958,7 +960,7 @@ fn serve(app: &mut VectorcraftApp, ctx: &egui::Context, dialogs: &WindowDialogs,
         let lists = Lists::of(app, &open.papers.1, &media, open.ppd.1.as_ref());
         open.media = lists.media.iter().map(|(i, _)| i.clone()).collect();
         let units = crate::canvas::rulers::general_lengths(app);
-        on(dialogs, |p| p.set_sections(sections(&lists, units)));
+        on(dialogs, |p| p.set_sections(presented_sections(&lists, units, open.mode, open.direct_pdf_available)));
         ctx.request_repaint();
     }
     let level2 = hold_level2(dialogs, open, &mut d.settings);
@@ -1735,7 +1737,41 @@ fn shown(key: &'static str, label: &'static str) -> Param {
     Param::custom(key, "", move |ui, fields, _| SelectableText::new(label, fields.text(key).unwrap_or_default()).multiline().show(ui))
 }
 
-/// The sections of the dialog, with the rows of each; its lengths show in `units`.
+/// The existing PPD selector, shared by the print header and the preset editor.
+fn ppd_path_row() -> Param {
+    Param::new("ppd.path", tl!("PPD:"), ParamKind::text(""))
+        .hint(tl!("None"))
+        .browse(PathKind::open_file(&["ppd"]))
+        .shown(!cfg!(target_arch = "wasm32"))
+}
+
+/// Keep the parameter schema shared with preset editing and automation; only the print window
+/// places the PPD selector in its header beside the printer controls.
+fn presented_sections(lists: &Lists, units: LengthUnits, mode: PrintMode, direct_pdf_available: bool) -> Vec<PrintSection> {
+    let mut sections = sections(lists, units);
+    if mode == PrintMode::Print {
+        for section in &mut sections {
+            section.params.retain(|param| param.key != "ppd.path");
+            for param in &mut section.params {
+                match param.key.as_str() {
+                    "overlap" | "tileRange" => *param = param.clone().visible_when_in("scaling", scaling_ids(true)),
+                    "gutter" => *param = param.clone().visible_when("copiesPerSheet", true),
+                    _ => {}
+                }
+            }
+        }
+        if direct_pdf_available && let Some(advanced) = sections.get_mut(5) {
+            advanced.params.push(
+                Param::new("directPdf", tl!("Send PDF directly (bypass driver)"), ParamKind::bool(false)).tooltip(tl!(
+                    "Writes the print-ready PDF to the printer's TCP/IP RAW port, for PCL-only drivers that change the custom page size."
+                )),
+            );
+        }
+    }
+    sections
+}
+
+/// The parameter schema, with compact rows and lengths displayed in `units`.
 fn sections(lists: &Lists, units: LengthUnits) -> Vec<PrintSection> {
     let tiles = scaling_ids(true);
     let flat = scaling_ids(false);
@@ -1754,31 +1790,29 @@ fn sections(lists: &Lists, units: LengthUnits) -> Vec<PrintSection> {
         (PrintArtboards::Ignore.id().to_string(), tl!("Ignore Artboards (all the art as one page)").into()),
     ];
     let general = vec![
+        Param::section(tl!("General")),
         Param::new("copies", tl!("Copies:"), ParamKind::int(Some(1), Some(i64::from(vectorcraft_pdf::MAX_COPIES)), 1)),
-        flag("collate", tl!("Collate")).enabled_when_in("copies", counts),
-        flag("reverse", tl!("Reverse Order")),
-        Param::new("artboards", tl!("Artboards"), ParamKind::radio(artboards, None)),
+        flag("collate", tl!("Collate")).enabled_when_in("copies", counts).beside_previous(),
+        flag("reverse", tl!("Reverse Order")).beside_previous(),
+        Param::new("artboards", tl!("Artboards"), ParamKind::radio(artboards, None)).options_in_row(),
         Param::new("range", tl!("Range:"), ParamKind::text(""))
             .hint("1-3, 5")
+            .field_chars(10)
             .enabled_when("artboards", PrintArtboards::Range.id())
             .under_option(PrintArtboards::Range.id()),
         flag("skipBlank", tl!("Skip Blank Artboards")).enabled_when_in("artboards", [PrintArtboards::All.id(), PrintArtboards::Range.id()]),
-        Param::section(tl!("Media")),
+        Param::framed(tl!("Media")),
         // The web build reads no files by path: it has no PPD row.
-        Param::new("ppd.path", tl!("PPD:"), ParamKind::text(""))
-            .hint(tl!("None"))
-            .browse(PathKind::open_file(&["ppd"]))
-            .shown(!cfg!(target_arch = "wasm32")),
+        ppd_path_row(),
         Param::custom("__ppd.note", "", move |ui, _, _| Text::new(ppd_note.clone()).shade(Shade::Muted).show(ui)).shown(lists.ppd.is_some()),
         Param::new("ppd.pageSize", tl!("Size:"), ParamKind::choice(ppd_sizes.into_iter().map(|(i, l)| (i, l.into())).collect(), None)).shown(ppd),
         Param::new("media", tl!("Size:"), ParamKind::choice(media.into_iter().map(|(i, l)| (i, l.into())).collect(), None)).shown(!ppd),
-        length("width", tl!("Width:"), units).enabled_when("media", "custom").shown(!ppd),
+        length("width", tl!("Width:"), units).enabled_when("media", "custom").shown(!ppd).beside_next(),
         length("height", tl!("Height:"), units).enabled_when("media", "custom").shown(!ppd),
-        Param::section(tl!("Orientation")),
         flag("autoRotate", tl!("Auto-Rotate (turn the paper to each artboard)")),
         pick::<Orientation>("orientation", tl!("Orientation:")).enabled_when("autoRotate", false),
         flag("transverse", tl!("Transverse (the page a quarter turn on the paper)")),
-        Param::section(tl!("Options")),
+        Param::framed(tl!("Options")),
         pick::<PrintLayers>("printLayers", tl!("Print Layers:")),
         Param::custom("placement.origin", tl!("Placement:"), |ui, fields, _| {
             let at = fields.text("placement.origin").and_then(|id| Origin::ALL.iter().position(|o| o.id() == id)).unwrap_or(4);
@@ -1792,8 +1826,8 @@ fn sections(lists: &Lists, units: LengthUnits) -> Vec<PrintSection> {
             out.response
         })
         .enabled_when_in("scaling", flat.clone()),
-        length("placement.x", "X:", units).enabled_when_in("scaling", flat.clone()),
-        length("placement.y", "Y:", units).enabled_when_in("scaling", flat.clone()),
+        length("placement.x", "X:", units).enabled_when_in("scaling", flat.clone()).beside_previous(),
+        length("placement.y", "Y:", units).enabled_when_in("scaling", flat.clone()).beside_previous(),
         flag(PLACED, tl!("The Print Tiling tool placed the pages (uncheck to place them with the placement again)")).visible_when(PLACED, true),
         length("tileOrigin.x", "X:", units).visible_when(PLACED, true),
         length("tileOrigin.y", "Y:", units).visible_when(PLACED, true),

@@ -8,6 +8,7 @@ use craft::print::ui::Printer;
 use egui::accesskit::Role;
 use serde_json::{Value, json};
 use vectorcraft_engine::Session;
+use vectorcraft_pdf::Choice as _;
 
 use crate::print::{Papers, PrintJob, PrintService};
 use crate::{Services, VectorcraftApp};
@@ -208,6 +209,24 @@ fn print_lengths_show_and_take_the_documents_general_unit() {
     call(&mut app, "ui.key", json!({"key": "Tab"}));
     let width = fields(&app)["width"].as_f64().unwrap();
     assert!((width - 100.0 * 72.0 / 25.4).abs() < 1e-6, "100 mm is stored as {width} pt");
+}
+
+/// Compact rows share a line without changing their logical left-to-right order.
+#[test]
+fn the_compact_print_rows_keep_related_controls_on_one_line() {
+    let (mut app, _) = app();
+    app.run("file.print", json!({})).unwrap();
+    let texts = window_texts(&mut app);
+    let rect = |name: &str| {
+        texts.iter().find(|(text, _)| text.trim_end_matches(':') == name).map(|(_, rect)| *rect).expect("the control's caption is painted")
+    };
+    for row in [["Copies", "Collate", "Reverse Order"].as_slice(), ["Width", "Height"].as_slice()] {
+        for pair in row.windows(2) {
+            let (first, second) = (rect(pair[0]), rect(pair[1]));
+            assert!(first.top() < second.bottom() && second.top() < first.bottom(), "related controls share a line: {pair:?}");
+            assert!(first.right() <= second.left(), "the row preserves its control order: {pair:?}");
+        }
+    }
 }
 
 #[test]
@@ -2357,10 +2376,23 @@ fn every_number_and_length_field_is_named() {
     ];
     for (section, expected) in sections {
         set(&mut app, "section", json!(section));
-        pump(&mut app);
-        let ctx = ctx(&app);
-        let out = crate::testing::app_frame(&mut app, &ctx, Default::default());
-        let names = field_names(&out);
+        let modes = if section == "General" {
+            let tile = vectorcraft_pdf::PrintScaling::ALL.iter().find(|mode| mode.tiles()).expect("a tiled print mode");
+            vec![json!("custom"), serde_json::to_value(tile).unwrap()]
+        } else {
+            vec![fields(&app)["scaling"].clone()]
+        };
+        let mut names = Vec::new();
+        for mode in modes {
+            set(&mut app, "scaling", mode);
+            if section == "General" && fields(&app)["scaling"] == "custom" {
+                set(&mut app, "copiesPerSheet", json!(true));
+            }
+            pump(&mut app);
+            let ctx = ctx(&app);
+            let out = crate::testing::app_frame(&mut app, &ctx, Default::default());
+            names.extend(field_names(&out));
+        }
         for name in expected {
             assert!(names.iter().any(|n| n == name), "{section}: {name} in {names:?}");
         }
@@ -2486,4 +2518,37 @@ fn print_past_max_pages_neither_prints_nor_saves() {
     // A null limit is an error, not "no limit".
     assert!(app.run("file.print", json!({"maxPages": null})).is_err());
     assert_eq!(jobs.borrow().len(), 1, "nothing more is sent");
+}
+
+/// Switching to shorter sections must not move the footer or resize the dialog.
+#[test]
+fn print_sections_keep_the_same_outer_bounds() {
+    let (mut app, jobs) = app();
+    app.run("file.print", json!({})).unwrap();
+    let context = ctx(&app);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 1000.0));
+    let initial = {
+        let mut result = None;
+        for _ in 0..4 {
+            let time = context.input(|input| input.time) + 0.25;
+            let raw = egui::RawInput { screen_rect: Some(screen), time: Some(time), ..Default::default() };
+            let output = crate::testing::app_frame(&mut app, &context, raw);
+            let tree = output.platform_output.accesskit_update.expect("accessibility tree");
+            result = tree.nodes.iter().find_map(|(_, node)| (node.role() == Role::Dialog).then(|| node.bounds()).flatten());
+        }
+        result.expect("print dialog bounds")
+    };
+    for section in ["Output", "Graphics", "Color Management", "Advanced", "Summary", "Marks and Bleed", "General"] {
+        set(&mut app, "section", json!(section));
+        for _ in 0..4 {
+            let time = context.input(|input| input.time) + 0.25;
+            let raw = egui::RawInput { screen_rect: Some(screen), time: Some(time), ..Default::default() };
+            let output = crate::testing::app_frame(&mut app, &context, raw);
+            let tree = output.platform_output.accesskit_update.expect("accessibility tree");
+            let current =
+                tree.nodes.iter().find_map(|(_, node)| (node.role() == Role::Dialog).then(|| node.bounds()).flatten()).expect("print dialog bounds");
+            assert_eq!(current, initial, "switching to {section} preserves the outer bounds");
+        }
+    }
+    assert!(jobs.borrow().is_empty(), "changing sections never prints");
 }

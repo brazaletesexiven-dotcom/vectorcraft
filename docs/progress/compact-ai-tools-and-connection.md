@@ -1,0 +1,11 @@
+# Compact AI tools and separate connection setup
+
+The creation panel keeps its existing artificialIntelligence identifier. Its settings scroll above a pinned action bar; advanced controls are collapsed initially. Instructions now have a visible field label, and text generation remains disabled while instructions are empty. Results stay in the creation panel. The API key form is no longer embedded in it.
+
+Connection setup is a separately registered aiConnection panel, reachable from Window > AI Connection and the creation panel's AI Connection button. It reuses the existing masked credential form and explicit verification command. Verification feedback is kept separate from local artwork messages; a completed model lookup distinguishes a verified connection with no supported models from an available-model result. Opening either panel sends no request.
+
+The main Tools rail has a sparkles icon that invokes the existing window.panel command with the creation panel identifier. It does not select a canvas tool or start generation. The icon and settings glyph are existing library assets, with no new external asset or company logo.
+
+Accessibility: the change uses existing native panel, Stack scroll container, Section expander, labeled fields and command-backed icon button patterns. Their keyboard focus and roles remain handled by the framework; status changes use the existing announcement path. Theme tokens and component defaults are reused. Tests are prepared for the primary action remaining inside a short panel as advanced options expand, separation of the credential and creation forms, and opening from the rail without changing the canvas tool. Native focus, short-window geometry and the accessibility tree still need runtime verification.
+
+Validation for this change: Rust formatting and whitespace review only. No new compilation, tests, UI screenshot, OpenAI request or print job was run. The ongoing TLS candidate build was intentionally stopped before editing, preserving the cache. The Windows certificate correction remains pinned. The printing backend, print-dialog layout and prior icon set are untouched. The standalone WebP tracing issue is not fixed by this UI change.

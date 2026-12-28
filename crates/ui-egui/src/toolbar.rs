@@ -680,6 +680,10 @@ fn show_rail(app: &mut VectorcraftApp, ui: &mut Ui, owner: Owner, at: GroupAt, m
     let footer = |ui: &mut Ui, footer: RailFooter| {
         with_standard_place(ui, |ui| {
             if tools_panel {
+                IconButton::command(IconId::new("sparkles"), CommandRef::with_params("window.panel", json!({"panel": crate::panels::ai_vector::ID})))
+                    .label(tl!("Artificial Intelligence"))
+                    .tooltip(tl!("Open the AI creation tools"))
+                    .show(ui);
                 bottom_controls(app, ui, footer);
                 tools_edit = search_and_edit_buttons(app, ui, footer);
             } else if let Some(id) = bar {

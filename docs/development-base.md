@@ -66,3 +66,9 @@ Una comprobación de ascendencia evita arrancar accidentalmente de una rama ante
 El portable funcional y VectorCraftData se respaldan íntegramente FUERA del repositorio, con inventario SHA-256 de todos los archivos. No subir ese inventario privado, perfiles, registros, documentos, instaladores ni cachés a GitHub. El respaldo incluye archivos fuente de los tres repositorios fijados, scripts originales corregidos, recibo, registros locales y referencias Git. Los ZIP de fuentes son snapshots; no son bundles del historial completo.
 
 Para restaurar, extraer/copiar el respaldo a OTRA carpeta y verificar su inventario. No sobrescribir el portable funcional. No limpiar la caché para restaurar una versión: mantenerla y reutilizarla cuando la configuración sea compatible.
+
+## Flujo principal local
+
+El operador confirmó que el desarrollo y despliegue deben continuar principalmente en su PC. No hace falta GitHub para editar, compilar, probar ni ejecutar. Los workflows se revisaron y sus cambios quedaron registrados por separado, pero la validación nueva en runner no se ejecutó al priorizar el flujo local. No declarar probado ese CI nuevo hasta ejecutarlo con autorización.
+
+Abrir este checkout estable como proyecto de trabajo. No usar por accidente C:\proyectos\vectorcraft (la copia anterior, conservada intacta). GitHub no es un requisito para las próximas modificaciones locales.

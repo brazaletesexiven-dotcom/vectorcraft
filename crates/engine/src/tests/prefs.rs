@@ -3359,3 +3359,16 @@ fn direction_defaults_to_language_and_right_to_left_survives_a_restart() {
     restarted.execute("prefs.reset", &json!({"category": "User Interface"})).unwrap();
     assert_eq!(restarted.prefs.ui_direction, "language");
 }
+
+/// The new icon choice persists without migrating the existing Classic default.
+#[test]
+fn solid_tool_icons_survive_a_restart() {
+    let mut session = Session::new();
+    session.execute("prefs.set", &json!({"key": "uiToolIcons", "value": "solid"})).unwrap();
+    let saved = session.prefs.to_json();
+    let mut restarted = Session::new();
+    restarted.apply_prefs(serde_json::from_value(saved).unwrap());
+    assert_eq!(restarted.execute("prefs.get", &json!({"key": "uiToolIcons"})).unwrap(), json!("solid"));
+    restarted.execute("prefs.reset", &json!({"category": "User Interface"})).unwrap();
+    assert_eq!(restarted.prefs.ui_tool_icons, "classic");
+}

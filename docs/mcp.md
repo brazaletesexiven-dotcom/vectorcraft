@@ -24068,3 +24068,7 @@ the error text. The interactive fallback applies only to ordinary File > Save, n
 | 2026-11-13 | Snap to Point with Smart Guides off draws no Smart Guides labels or lines (#7250). |
 | 2026-11-13 | Envelopes: a top object's side whose pieces are all one curve split at anchors follows that curve's parameter (#7097). |
 | 2026-11-11 | Document READ_ONLY_LOCATION for saves (#6146); no response-shape change. |
+
+## Experimental AI vector commands (local source only)
+
+The engine registers aiVector.generate, aiVector.results, aiVector.verify, aiVector.cancel and aiVector.insert. A persistent desktop session is required for asynchronous results. Cloud generation requires explicit consent:true per request; verify requires confirm:true and only lists models. Credentials are configured through the secure host/UI adapter and are never command parameters. No file-access roots or MCP startup requirements were changed. These commands have not been compiled or executed; see docs/ai-vector-implementation-report.md.

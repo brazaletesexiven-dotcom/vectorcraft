@@ -178,6 +178,7 @@ impl Session {
             image_hand_off: None,
             trace_hand_off: None,
             concept: Default::default(),
+            ai_vector: Default::default(),
             retype_hand_off: None,
             place_cursor_requests: false,
             package_hand_off: None,

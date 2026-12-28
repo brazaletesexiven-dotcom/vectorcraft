@@ -8,6 +8,7 @@ pub mod arrowheads;
 mod artboardalign;
 mod assets;
 pub use assets::{collects_art, export_file_names as asset_export_file_names};
+pub mod aivector;
 mod attributes;
 pub mod bevels;
 pub mod brushlib;
@@ -432,6 +433,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(artboardalign::specs());
         v.extend(buildcmds::specs());
         v.extend(conceptvector::specs());
+        v.extend(aivector::specs());
         v.extend(shaper::specs());
         v.extend(brushsym::specs());
         v.extend(patterncmds::specs());

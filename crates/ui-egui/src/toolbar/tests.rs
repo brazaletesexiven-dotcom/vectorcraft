@@ -2281,3 +2281,16 @@ fn a_new_color_profile_runs_the_chips_and_the_proxy() {
     assert!(after.1 > before.1, "the chips run");
     assert_eq!(after.2, before.2, "the mode buttons replay");
 }
+
+#[test]
+fn the_ai_toolbar_button_opens_its_panel_without_selecting_a_canvas_tool() {
+    let mut app = app_with(400, 300);
+    let ctx = reader();
+    let before = app.session.tool_id().to_string();
+    let nodes = settled(&mut app, &ctx, 30.0, 1600.0);
+    let at = named_rect(&nodes, "Artificial Intelligence").center();
+    click(&mut app, &ctx, 30.5, at, 1600.0);
+    assert!(crate::panel_docking::layout_of(&app.ui).contains(&crate::panels::ai_vector::ID.to_owned()));
+    assert_eq!(app.session.tool_id(), before);
+    assert!(!app.session.ai_vector_busy(), "opening from the rail must not start a generation or verification");
+}

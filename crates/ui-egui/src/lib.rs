@@ -274,6 +274,7 @@ pub struct VectorcraftApp {
     pub trace_runs: trace_runs::TraceRuns,
     /// The Concept to Vector panel's settings and its run off the UI thread ([`panels::concept_vector`]).
     pub concept_runs: panels::concept_vector::ConceptRuns,
+    pub(crate) ai_panel: panels::ai_vector::PanelState,
     /// Retype's search of the installed fonts, off the UI thread ([`retype_runs`]).
     pub retype_runs: retype_runs::RetypeRuns,
     /// Language packs: the Preferences page's and the missing-pack bar's state ([`language_packs`]). The web has none.

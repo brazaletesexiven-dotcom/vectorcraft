@@ -345,6 +345,8 @@ pub struct Prefs {
     /// User Interface › Tool Icons: "classic" (the default), the pictures the tools had in 0.24,
     /// or "current", this version's pictures, which the toolbar, its flyouts, tool cards and the command palette show.
     pub ui_tool_icons: String,
+    /// Non-secret default for explicit OpenAI artwork requests.
+    pub ai_openai_model: String,
     pub open_documents_as_tabs: bool,
     pub large_tabs: bool,
     /// User Interface › Document Tabs › Regular-Width Tab Titles. Off by default. This changes standard-size tab titles
@@ -876,6 +878,7 @@ impl Default for Prefs {
             auto_collapse_icon_panels: false,
             tool_group_labels: false,
             ui_tool_icons: s("classic"),
+            ai_openai_model: s("gpt-image-2.6-flare"),
             open_documents_as_tabs: true,
             large_tabs: false,
             regular_width_tab_titles: false,

@@ -185,7 +185,7 @@ const LOCKED: &str = "the image is locked or hidden";
 /// The object `id` names, else the one selected: an image or an unexpanded Image Trace object,
 /// shown and unlocked with every layer and group around it, and not on a locked artboard → it, its
 /// image and the image's bytes.
-fn source(s: &Session, c: &str, p: &Value) -> Result<(NodeId, ImageObject, Arc<Vec<u8>>)> {
+pub(crate) fn source(s: &Session, c: &str, p: &Value) -> Result<(NodeId, ImageObject, Arc<Vec<u8>>)> {
     let id = match p.get("id").filter(|v| !v.is_null()) {
         Some(v) => checked_id(s, v, c)?,
         None => match selected_roots(s)?.as_slice() {

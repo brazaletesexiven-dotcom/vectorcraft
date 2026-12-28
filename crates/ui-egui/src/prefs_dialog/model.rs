@@ -490,6 +490,7 @@ impl Live<'_> {
             return Some(self.row(key, "", intern(format!("{} {button} {words}", tl!(button))), RowKind::Custom));
         }
         let (label, english, kind) = match key {
+            "openAiCredentials" => ("", "OpenAI API key credentials connection", RowKind::Custom),
             placement::PREFS_FILE_KEY => ("", "export import reset preferences reset all preferences", RowKind::Custom),
             RESET_WARNINGS_KEY => ("", "Reset All Warning Dialogs don't show again", RowKind::Custom),
             script_access::KEY => (tl!("Script File Access"), "Script File Access revoke read write file folder", RowKind::CustomRows),
@@ -720,6 +721,10 @@ impl PreferencesModel for Live<'_> {
     }
 
     fn custom_row(&mut self, ui: &mut egui::Ui, key: &str) -> bool {
+        if key == "openAiCredentials" {
+            crate::panels::ai_vector::credentials(self.app, ui);
+            return false;
+        }
         if let Some(&(_, button, _)) = OPTION_DIALOGS.iter().find(|d| d.0 == key) {
             if Button::new(tl!(button)).show(ui).clicked() {
                 self.open_options(key);

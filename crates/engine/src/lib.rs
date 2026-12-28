@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+pub mod ai_vector;
 pub mod cmd;
 pub mod concept_vector;
 pub mod file_access;
@@ -444,6 +445,8 @@ pub struct Session {
     /// The Concept to Vector providers and the jobs made with them ([`cmd::conceptvector`]); not
     /// saved.
     pub(crate) concept: cmd::conceptvector::ConceptState,
+    /// Transient AI requests; never written into a document or preferences.
+    pub(crate) ai_vector: ai_vector::runtime::State,
     /// The installed fonts a [`cmd::RetypeSearch`] found, until the next `type.retype` or
     /// `type.retypeFonts` takes it ([`cmd::RetypeFound::hand_in`]).
     pub(crate) retype_hand_off: Option<cmd::RetypeFound>,

@@ -86,3 +86,9 @@ For the crates you changed: `cargo fmt`, `cargo clippy -p <crate> --all-targets`
 - Run: `cargo run --release -p vectorcraft -- --control 7979 [file]` (JSON lines on `127.0.0.1:7979`). `vectorcraft-cli perf` and `bench FILE` check performance budgets.
 - Contributor credits: `docs/contributors.md`.
 - `plan/` is an optional gitignored notebook.
+
+### Approved local Windows base
+
+The active Windows development checkout is `C:/proyectos/vectorcraft-paper-v027`, branch `stable/windows-riso-v0.27.0`. Before edits, read `docs/development-base.md` and `docs/baselines/v0.27.0-riso-approved-20261223.json`; verify HEAD, clean status, Cargo.lock and shared/font revisions. Start experiments from the latest operator-approved stable branch, preserve previous fixes and print regressions, and require the operator's confirmation before promoting a candidate.
+
+The approved portable and its private backup (including VectorCraftData) must remain unchanged and outside Git. Keep the build cache. Local builds and independent output folders are the primary workflow; GitHub is optional and is used only when the operator requests it. Do not run physical print jobs automatically.

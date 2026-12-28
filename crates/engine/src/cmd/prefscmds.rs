@@ -67,6 +67,7 @@ pub const PREF_CATEGORIES: &[&str] = &[
     "Clipboard Handling",
     "Appearance of Black",
     "Devices",
+    "Artificial Intelligence",
 ];
 
 /// Every unit as (`Unit::key`, `Unit::label`).
@@ -414,7 +415,19 @@ pub const PREF_SPECS: &[PrefSpec] = &[
     p!("showArtboardShadows", "User Interface", "", "Show Artboard Shadows", bool),
     p!("autoCollapseIconPanels", "User Interface", "", "Auto-Collapse Iconic Panels", bool),
     p!("toolGroupLabels", "User Interface", "", "Show Tool Group Labels", bool),
-    p!("uiToolIcons", "User Interface", "", "Tool Icons", choice(&[("current", "Current"), ("classic", "Classic")])),
+    p!(
+        "aiOpenaiModel",
+        "Artificial Intelligence",
+        "OpenAI",
+        "Default image model",
+        choice(&[
+            ("gpt-image-2.6-flare", "GPT-Image-2.6 Flare"),
+            ("gpt-image-2.6-sunburst", "GPT-Image-2.6 Sunburst"),
+            ("gpt-image-2.5-flare", "GPT-Image-2.5 Flare"),
+            ("gpt-image-2.5-sunburst", "GPT-Image-2.5 Sunburst")
+        ])
+    ),
+    p!("uiToolIcons", "User Interface", "", "Tool Icons", choice(&[("current", "Current"), ("classic", "Classic"), ("solid", "Solid")])),
     p!("openDocumentsAsTabs", "User Interface", "", "Open Documents As Tabs", bool),
     p!("largeTabs", "User Interface", "", "Large Tabs", bool),
     p!("regularWidthTabTitles", "User Interface", "", "Regular-Width Tab Titles", bool),
